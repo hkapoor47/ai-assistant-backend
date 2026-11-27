@@ -1,3 +1,4 @@
+
 import Document from "../models/Document.js";
 
 export const uploadDocument = async (req, res, next) => {
@@ -11,7 +12,7 @@ export const uploadDocument = async (req, res, next) => {
         }
 
         const document = await Document.create({
-            userId: req.user._id,
+            userId: req.user.id,
 
             title: req.file.originalname,
 
@@ -19,7 +20,7 @@ export const uploadDocument = async (req, res, next) => {
 
             filePath: `/uploads/${req.file.filename}`,
 
-            filesize: req.file.size,
+            fileSize: req.file.size,
 
             extractedText: "",
 
@@ -40,11 +41,7 @@ export const uploadDocument = async (req, res, next) => {
 
 export const getDocuments = async (req, res, next) => {
     try {
-        const documents = await Document.find({
-            userId: req.user._id,
-        }).sort({
-            uploadedDate: -1,
-        });
+        const documents = await Document.findByUserId(req.user.id);
 
         res.status(200).json({
             success: true,
