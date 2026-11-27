@@ -1,41 +1,60 @@
-import mongoose from "mongoose";
 
-const chatHistorySchema = new mongoose.Schema({
-    userId:{
-        tyep:String,
-        ref:'User',
-        required:true
+import { pool } from "../config/db.js";
+
+const ChatHistory = {
+    async findByUserAndDocument(userId, documentId) {
+        const result = await pool.query(
+            `SELECT * FROM chat_history
+             WHERE user_id = $1 AND document_id = $2
+             LIMIT 1`,
+            [userId, documentId]
+        );
+
+        return result.rows[0] || null;
     },
-    documentId:{
-        type:mongoose.Schema.Types.ObjectId,
-        ref:'Document',
-        required:true
+
+    async create(userId, documentId) {
+        const result = await pool.query(
+            `INSERT INTO chat_history (user_id, document_id, messages)
+             VALUES ($1, $2, $3)
+             RETURNING *`,
+            [userId, documentId, JSON.stringify([])]
+        );
+
+        return result.rows[0];
     },
-    messages:[{
-        role:{
-            type:String,
-            enum:['user','assistant'],
-            required:true
-        },
-        content: {
-            type:String,
-            required:true
-        },
-        timstramp:{
-           type:Date,
-           default:Date.now
-        },
-      relevantChunks:{
-        type:[Number],
-        default:[]
-      }
-    }]
-},{
-    timestramps:true
-});
 
-chatHistorySchema.index({userId:1, documentId:1});
+    async addMessage(chatId, message) {
+        const result = await pool.query(
+            `UPDATE chat_history
+             SET messages = messages || $1::jsonb,
+                 updated_at = CURRENT_TIMESTAMP
+             WHERE id = $2
+             RETURNING *`,
+            [
+                JSON.stringify([{
+                    role: message.role,
+                    content: message.content,
+                    timestamp: new Date().toISOString(),
+                    relevantChunks: message.relevantChunks || [],
+                }]),
+                chatId,
+            ]
+        );
 
-const ChatHistory =mongoose.model('ChatHistory', chatHistorySchema);
+        return result.rows[0] || null;
+    },
+
+    async deleteByUserAndDocument(userId, documentId) {
+        const result = await pool.query(
+            `DELETE FROM chat_history
+             WHERE user_id = $1 AND document_id = $2
+             RETURNING *`,
+            [userId, documentId]
+        );
+
+        return result.rows[0] || null;
+    },
+};
 
 export default ChatHistory;
