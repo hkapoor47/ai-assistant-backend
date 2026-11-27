@@ -1,74 +1,92 @@
-import mongoose from "mongoose";
+
+import { pool } from "../config/db.js";
 import bcrypt from "bcrypt";
 
-const userSchema = new mongoose.Schema(
-    {
-        username: {
-            type: String,
-            required: [true, "Please provide a username"],
-            unique: true,
-            trim: true,
-            minlength: [
-                3,
-                "Username must be at least 3 characters long",
-            ],
-        },
+const User = {
+    async findOne(condition) {
+        let query;
+        let values;
 
-        email: {
-            type: String,
-            required: [true, "Please provide an email"],
-            unique: true,
-            lowercase: true,
-            match: [
-                /^\S+@\S+\.\S+$/,
-                "Please provide a valid email",
-            ],
-        },
+        if (condition.email) {
+            query = "SELECT * FROM users WHERE email = $1";
+            values = [condition.email.toLowerCase()];
+        } else if (condition.$or) {
+            const email = condition.$or[0].email.toLowerCase();
+            const username = condition.$or[1].username;
 
-        password: {
-            type: String,
-            required: [true, "Please provide a password"],
-            minlength: [
-                6,
-                "Password must be at least 6 characters long",
-            ],
-            select: false,
-        },
+            query = `
+                SELECT * FROM users
+                WHERE email = $1 OR username = $2
+                LIMIT 1
+            `;
+            values = [email, username];
+        } else {
+            throw new Error("Invalid user search condition.");
+        }
 
-        profileImage: {
-            type: String,
-            default: null,
-        },
+        const result = await pool.query(query, values);
+        return result.rows[0] || null;
     },
-    {
-        timestamps: true,
-    }
-);
 
-userSchema.pre("save", async function (next) {
-    if (!this.isModified("password")) {
-        return next();
-    }
+    async create(data) {
+        const hashedPassword = await bcrypt.hash(data.password, 10);
 
-    const salt = await bcrypt.genSalt(10);
+        const result = await pool.query(
+            `INSERT INTO users (username, email, password, profile_image)
+             VALUES ($1, $2, $3, $4)
+             RETURNING *`,
+            [
+                data.username.trim(),
+                data.email.toLowerCase(),
+                hashedPassword,
+                data.profileImage || null,
+            ]
+        );
 
-    this.password = await bcrypt.hash(
-        this.password,
-        salt
-    );
+        return result.rows[0];
+    },
 
-    next();
-});
+    async findById(id) {
+        const result = await pool.query(
+            "SELECT * FROM users WHERE id = $1",
+            [id]
+        );
 
-userSchema.methods.matchPassword = async function (
-    enteredPassword
-) {
-    return await bcrypt.compare(
-        enteredPassword,
-        this.password
-    );
+        return result.rows[0] || null;
+    },
+
+    async comparePassword(enteredPassword, hashedPassword) {
+        return bcrypt.compare(enteredPassword, hashedPassword);
+    },
+
+    async update(id, data) {
+        const result = await pool.query(
+            `UPDATE users
+             SET username = $1,
+                 email = $2,
+                 updated_at = CURRENT_TIMESTAMP
+             WHERE id = $3
+             RETURNING *`,
+            [data.username, data.email, id]
+        );
+
+        return result.rows[0] || null;
+    },
+
+    async updatePassword(id, newPassword) {
+        const hashedPassword = await bcrypt.hash(newPassword, 10);
+
+        const result = await pool.query(
+            `UPDATE users
+             SET password = $1,
+                 updated_at = CURRENT_TIMESTAMP
+             WHERE id = $2
+             RETURNING *`,
+            [hashedPassword, id]
+        );
+
+        return result.rows[0] || null;
+    },
 };
-
-const User = mongoose.model("User", userSchema);
 
 export default User;
