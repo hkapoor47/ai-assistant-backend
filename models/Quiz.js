@@ -1,84 +1,87 @@
-import mongoose from 'mongoose';
 
-const quizSchema = new mongoose.Schema({
-    userId:{
-        type: mongoose.Schema.Types.ObjectId,
-        ref:'User',
-        required:true
-    },
-    documentId:{
-        type:mongoose.Schema.Types.ObjectId,
-        ref:'Document',
-        required:true
-    },
-    title:{
-        type:String,
-        required:true,
-        trim:true,
-    },
-    questions:{
-        type:String,
-        required:true,
-    },
-    options:{
-        type:String,
-        required:true,
-        validate:[array=>array.length ===4, 'Must have exactly 4 options']
-    },
-    correctAnswer:{
-        type:String,
-        required:true
-    },
-    explaination:{
-        type:String,
-        default:''
-    },
-    difficulty:{
-        type:String,
-        enum:['easy','medium','hard'],
-        default:'medium'
+import { pool } from "../config/db.js";
+
+const Quiz = {
+    async create(data) {
+        const result = await pool.query(
+            `INSERT INTO quizzes (
+                user_id,
+                document_id,
+                title,
+                questions,
+                difficulty,
+                total_questions,
+                score,
+                user_answers
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            RETURNING *`,
+            [
+                data.userId,
+                data.documentId,
+                data.title,
+                JSON.stringify(data.questions || []),
+                data.difficulty || "medium",
+                data.totalQuestions,
+                data.score || 0,
+                JSON.stringify(data.userAnswers || []),
+            ]
+        );
+
+        return result.rows[0];
     },
 
+    async findByUserId(userId) {
+        const result = await pool.query(
+            `SELECT * FROM quizzes
+             WHERE user_id = $1
+             ORDER BY created_at DESC`,
+            [userId]
+        );
 
-userAnswers:[{
-    questionIndex:{
-        type:Number,
-        required:true
+        return result.rows;
     },
-    selectedAnswer:{
-        type:String,
-        required:true
+
+    async findById(id, userId) {
+        const result = await pool.query(
+            `SELECT * FROM quizzes
+             WHERE id = $1 AND user_id = $2`,
+            [id, userId]
+        );
+
+        return result.rows[0] || null;
     },
-    isCorrect:{
-        type:Boolean,
-        required:true, 
+
+    async submitAnswers(id, userId, userAnswers, score) {
+        const result = await pool.query(
+            `UPDATE quizzes
+             SET user_answers = $1,
+                 score = $2,
+                 completed_at = CURRENT_TIMESTAMP,
+                 updated_at = CURRENT_TIMESTAMP
+             WHERE id = $3 AND user_id = $4
+             RETURNING *`,
+            [
+                JSON.stringify(userAnswers),
+                score,
+                id,
+                userId,
+            ]
+        );
+
+        return result.rows[0] || null;
     },
-    answeredAt:{
-        type:Date,
-        default:Date.now
-    }
-}],
 
-score:{
-    type:Number,
-    default:0
-},
-totalQuestions:{
-    type:Number,
-    required:true
-},
-completedAt:{
-    type:Date,
-    default:null
-}
-},{
-    timestramps:true
-}
-);
+    async delete(id, userId) {
+        const result = await pool.query(
+            `DELETE FROM quizzes
+             WHERE id = $1 AND user_id = $2
+             RETURNING *`,
+            [id, userId]
+        );
 
-quizSchema.index({userId:1, documentId:1});
-
-
-const Quiz = mongoose.model('Quiz', quizSchema);
+        return result.rows[0] || null;
+    },
+};
 
 export default Quiz;
