@@ -1,3 +1,4 @@
+
 import jwt from "jsonwebtoken";
 import User from "../models/User.js";
 
@@ -11,6 +12,14 @@ const generateToken = (id) => {
     );
 };
 
+const formatUser = (user) => ({
+    id: user.id,
+    username: user.username,
+    email: user.email,
+    profileImage: user.profile_image,
+    createdAt: user.created_at,
+});
+
 export const register = async (req, res, next) => {
     try {
         const { username, email, password } = req.body;
@@ -23,7 +32,7 @@ export const register = async (req, res, next) => {
             return res.status(400).json({
                 success: false,
                 error:
-                    userExists.email === email
+                    userExists.email === email.toLowerCase()
                         ? "Email already registered"
                         : "Username already exists",
                 statusCode: 400,
@@ -36,18 +45,12 @@ export const register = async (req, res, next) => {
             password,
         });
 
-        const token = generateToken(user._id);
+        const token = generateToken(user.id);
 
         res.status(201).json({
             success: true,
             data: {
-                user: {
-                    id: user._id,
-                    username: user.username,
-                    email: user.email,
-                    profileImage: user.profileImage,
-                    createdAt: user.createdAt,
-                },
+                user: formatUser(user),
                 token,
             },
             message: "User registered successfully",
@@ -71,7 +74,10 @@ export const login = async (req, res, next) => {
             });
         }
 
-        const isPasswordMatch = await user.comparePassword(password);
+        const isPasswordMatch = await User.comparePassword(
+            password,
+            user.password
+        );
 
         if (!isPasswordMatch) {
             return res.status(401).json({
@@ -81,18 +87,12 @@ export const login = async (req, res, next) => {
             });
         }
 
-        const token = generateToken(user._id);
+        const token = generateToken(user.id);
 
         res.status(200).json({
             success: true,
             data: {
-                user: {
-                    id: user._id,
-                    username: user.username,
-                    email: user.email,
-                    profileImage: user.profileImage,
-                    createdAt: user.createdAt,
-                },
+                user: formatUser(user),
                 token,
             },
             message: "Login successful",
@@ -104,10 +104,20 @@ export const login = async (req, res, next) => {
 
 export const getProfile = async (req, res, next) => {
     try {
+        const user = await User.findById(req.user.id);
+
+        if (!user) {
+            return res.status(404).json({
+                success: false,
+                error: "User not found",
+                statusCode: 404,
+            });
+        }
+
         res.status(200).json({
             success: true,
             data: {
-                user: req.user,
+                user: formatUser(user),
             },
         });
     } catch (error) {
@@ -119,9 +129,9 @@ export const updateProfile = async (req, res, next) => {
     try {
         const { username, email } = req.body;
 
-        const user = await User.findById(req.user._id);
+        const existingUser = await User.findById(req.user.id);
 
-        if (!user) {
+        if (!existingUser) {
             return res.status(404).json({
                 success: false,
                 error: "User not found",
@@ -129,21 +139,17 @@ export const updateProfile = async (req, res, next) => {
             });
         }
 
-        if (username) user.username = username;
-        if (email) user.email = email;
-
-        await user.save();
+        const user = await User.update(req.user.id, {
+            username: username || existingUser.username,
+            email: email
+                ? email.toLowerCase()
+                : existingUser.email,
+        });
 
         res.status(200).json({
             success: true,
             data: {
-                user: {
-                    id: user._id,
-                    username: user.username,
-                    email: user.email,
-                    profileImage: user.profileImage,
-                    createdAt: user.createdAt,
-                },
+                user: formatUser(user),
             },
             message: "Profile updated successfully",
         });
@@ -156,7 +162,7 @@ export const changePassword = async (req, res, next) => {
     try {
         const { currentPassword, newPassword } = req.body;
 
-        const user = await User.findById(req.user._id);
+        const user = await User.findById(req.user.id);
 
         if (!user) {
             return res.status(404).json({
@@ -166,8 +172,10 @@ export const changePassword = async (req, res, next) => {
             });
         }
 
-        const isPasswordMatch =
-            await user.comparePassword(currentPassword);
+        const isPasswordMatch = await User.comparePassword(
+            currentPassword,
+            user.password
+        );
 
         if (!isPasswordMatch) {
             return res.status(400).json({
@@ -177,9 +185,7 @@ export const changePassword = async (req, res, next) => {
             });
         }
 
-        user.password = newPassword;
-
-        await user.save();
+        await User.updatePassword(req.user.id, newPassword);
 
         res.status(200).json({
             success: true,
